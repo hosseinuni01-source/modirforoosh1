@@ -5,3 +5,355 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum UserRole {
+  SUPER_ADMIN
+  SHOP_OWNER
+}
+
+enum PlanTier {
+  FREE
+  PRO
+}
+
+enum ShopStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum OrderChannel {
+  INSTAGRAM
+  WHATSAPP
+  TELEGRAM
+  WEB
+  MANUAL
+}
+
+enum PaymentStatus {
+  UNPAID
+  PARTIAL
+  PAID
+  REFUNDED
+}
+
+enum FulfillmentStatus {
+  NEW
+  PREPARING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum PurchaseStatus {
+  DRAFT
+  RECEIVED
+  CANCELLED
+}
+
+enum InventoryMovementType {
+  SALE_OUT
+  ORDER_CANCEL_IN
+  PURCHASE_IN
+  MANUAL_ADJUST
+}
+
+enum ExpenseCategory {
+  PACKAGING
+  SHIPPING
+  ADS
+  RENT
+  SALARY
+  OTHER
+}
+
+enum SubscriptionPaymentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model Shop {
+  id                 String     @id @default(cuid())
+  name               String
+  businessType       String?
+  currency           String     @default("تومان")
+  planTier           PlanTier   @default(FREE)
+  status             ShopStatus @default(ACTIVE)
+  maxProducts        Int        @default(30)
+  maxMonthlyOrders   Int        @default(50)
+  leadTimeDays       Int        @default(7)
+  safetyBufferDays   Int        @default(14)
+  webhookTokenHash   String?    @unique
+  webhookTokenPrefix String?
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  users                User[]
+  categories           Category[]
+  products             Product[]
+  variants             ProductVariant[]
+  customers            Customer[]
+  orders               Order[]
+  orderItems           OrderItem[]
+  suppliers            Supplier[]
+  purchaseOrders       PurchaseOrder[]
+  purchaseOrderItems   PurchaseOrderItem[]
+  inventoryMovements   InventoryMovement[]
+  expenses             Expense[]
+  webhookEvents        WebhookEvent[]
+  subscriptionPayments SubscriptionPayment[]
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  fullName     String
+  role         UserRole @default(SHOP_OWNER)
+  shopId       String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  shop                         Shop?                 @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  inventoryMovements           InventoryMovement[]   @relation("MovementActor")
+  reviewedSubscriptionPayments SubscriptionPayment[] @relation("SubscriptionReviewer")
+
+  @@index([shopId])
+}
+
+model Category {
+  id        String   @id @default(cuid())
+  shopId    String
+  name      String
+  createdAt DateTime @default(now())
+
+  shop     Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  products Product[]
+
+  @@unique([shopId, name])
+  @@index([shopId])
+}
+
+model Product {
+  id          String   @id @default(cuid())
+  shopId      String
+  categoryId  String?
+  name        String
+  description String?
+  unit        String   @default("عدد")
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  shop     Shop             @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  category Category?        @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  variants ProductVariant[]
+
+  @@index([shopId])
+}
+
+model ProductVariant {
+  id         String   @id @default(cuid())
+  shopId     String
+  productId  String
+  sku        String
+  title      String
+  attributes Json     @default("{}")
+  buyPrice   BigInt
+  salePrice  BigInt
+  stock      Int      @default(0)
+  minStock   Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  shop               Shop                @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  product            Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
+  orderItems         OrderItem[]
+  purchaseOrderItems PurchaseOrderItem[]
+  inventoryMovements InventoryMovement[]
+
+  @@unique([shopId, sku])
+  @@index([shopId])
+}
+
+model Customer {
+  id        String   @id @default(cuid())
+  shopId    String
+  fullName  String
+  phone     String?
+  address   String?
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  shop   Shop    @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  orders Order[]
+
+  @@index([shopId])
+}
+
+model Order {
+  id                String            @id @default(cuid())
+  shopId            String
+  customerId        String
+  orderNumber       String
+  channel           OrderChannel      @default(MANUAL)
+  paymentStatus     PaymentStatus     @default(UNPAID)
+  paidAmount        BigInt            @default(0)
+  paymentMethod     String?
+  paymentReference  String?
+  fulfillmentStatus FulfillmentStatus @default(NEW)
+  shippingFee       BigInt            @default(0)
+  discountAmount    BigInt            @default(0)
+  totalAmount       BigInt
+  notes             String?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  shop          Shop           @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  customer      Customer       @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  items         OrderItem[]
+  webhookEvents WebhookEvent[]
+
+  @@unique([shopId, orderNumber])
+  @@index([shopId])
+  @@index([shopId, createdAt])
+}
+
+model OrderItem {
+  id                    String @id @default(cuid())
+  shopId                String
+  orderId               String
+  variantId             String
+  quantity              Int
+  unitSalePriceSnapshot BigInt
+  unitCostPriceSnapshot BigInt
+  lineTotal             BigInt
+
+  shop    Shop           @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  order   Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+
+  @@index([shopId])
+}
+
+model Supplier {
+  id          String   @id @default(cuid())
+  shopId      String
+  name        String
+  phone       String?
+  contactInfo String?
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  shop           Shop            @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  purchaseOrders PurchaseOrder[]
+
+  @@index([shopId])
+}
+
+model PurchaseOrder {
+  id         String         @id @default(cuid())
+  shopId     String
+  supplierId String
+  status     PurchaseStatus @default(DRAFT)
+  extraCost  BigInt         @default(0)
+  totalCost  BigInt
+  receivedAt DateTime?
+  notes      String?
+  createdAt  DateTime       @default(now())
+
+  shop     Shop                @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  supplier Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  items    PurchaseOrderItem[]
+
+  @@index([shopId])
+}
+
+model PurchaseOrderItem {
+  id              String @id @default(cuid())
+  shopId          String
+  purchaseOrderId String
+  variantId       String
+  quantity        Int
+  unitCost        BigInt
+  lineTotal       BigInt
+
+  shop          Shop           @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  purchaseOrder PurchaseOrder  @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  variant       ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+
+  @@index([shopId])
+}
+
+model InventoryMovement {
+  id              String                @id @default(cuid())
+  shopId          String
+  variantId       String
+  type            InventoryMovementType
+  quantityDelta   Int
+  reason          String
+  referenceType   String?
+  referenceId     String?
+  createdByUserId String?
+  createdAt       DateTime              @default(now())
+
+  shop          Shop           @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  variant       ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  createdByUser User?          @relation("MovementActor", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@index([shopId])
+  @@index([shopId, createdAt])
+}
+
+model Expense {
+  id         String          @id @default(cuid())
+  shopId     String
+  category   ExpenseCategory
+  title      String
+  amount     BigInt
+  incurredAt DateTime
+  notes      String?
+  createdAt  DateTime        @default(now())
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId])
+  @@index([shopId, createdAt])
+}
+
+model WebhookEvent {
+  id              String   @id @default(cuid())
+  shopId          String
+  source          String
+  externalEventId String
+  payload         Json
+  status          String
+  orderId         String?
+  errorMessage    String?
+  createdAt       DateTime @default(now())
+
+  shop  Shop   @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  order Order? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@unique([shopId, source, externalEventId])
+  @@index([shopId])
+}
+
+model SubscriptionPayment {
+  id               String                    @id @default(cuid())
+  shopId           String
+  requestedPlan    PlanTier
+  amount           BigInt
+  paymentReference String
+  notes            String?
+  status           SubscriptionPaymentStatus @default(PENDING)
+  reviewedByUserId String?
+  reviewedAt       DateTime?
+  createdAt        DateTime                  @default(now())
+
+  shop           Shop  @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  reviewedByUser User? @relation("SubscriptionReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([shopId])
+}
